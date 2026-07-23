@@ -1,0 +1,215 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Self-service provisioning workflow with API, SQS, Lambda, DynamoDB, SNS, and CloudFormation.
+
+Parameters:
+  ApiStageName:
+    Type: String
+    Default: prod
+  PolicyParameterName:
+    Type: String
+    Default: /sakiwo/provisioning/policies
+
+Resources:
+  RequestTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      AttributeDefinitions:
+        - AttributeName: requestId
+          AttributeType: S
+      BillingMode: PAY_PER_REQUEST
+      KeySchema:
+        - AttributeName: requestId
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Name
+          Value: sakiwo-requests
+
+  RequestQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: sakiwo-request-queue
+      VisibilityTimeout: 300
+
+  NotificationQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: sakiwo-notification-queue
+
+  NotificationTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: sakiwo-notifications
+
+  NotificationSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref NotificationTopic
+      Protocol: sqs
+      Endpoint: !GetAtt NotificationQueue.Arn
+      RawMessageDelivery: true
+
+  NotificationQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref NotificationQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowSnsToSend
+            Effect: Allow
+            Principal:
+              Service: sns.amazonaws.com
+            Action:
+              - sqs:SendMessage
+            Resource: !GetAtt NotificationQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref NotificationTopic
+
+  ProvisioningApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: provision-api-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:GetItem
+                Resource: !GetAtt RequestTable.Arn
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                Resource: !GetAtt RequestQueue.Arn
+
+  ProvisioningWorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: provision-worker-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt RequestTable.Arn
+              - Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                Resource: !GetAtt RequestQueue.Arn
+              - Effect: Allow
+                Action:
+                  - cloudformation:CreateStack
+                  - cloudformation:DescribeStacks
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Ref NotificationTopic
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${PolicyParameterName}'
+
+  ProvisioningApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: sakiwo-provision-api
+      Handler: app.lambda_handler
+      Runtime: python3.12
+      Role: !GetAtt ProvisioningApiRole.Arn
+      CodeUri: src/provision_api
+      Environment:
+        Variables:
+          REQUEST_TABLE_NAME: !Ref RequestTable
+          REQUEST_QUEUE_URL: !Ref RequestQueue
+          POLICY_PARAM_NAME: !Ref PolicyParameterName
+      Timeout: 30
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            Path: /provision
+            Method: post
+            RestApiId: !Ref ProvisioningApi
+
+  ProvisioningWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: sakiwo-provision-worker
+      Handler: app.lambda_handler
+      Runtime: python3.12
+      Role: !GetAtt ProvisioningWorkerRole.Arn
+      CodeUri: src/provisioner
+      Environment:
+        Variables:
+          REQUEST_TABLE_NAME: !Ref RequestTable
+          STACK_TEMPLATE_URL: https://s3.amazonaws.com/cloudformation-templates-us-east-1/HelloWorld.template
+          SNS_TOPIC_ARN: !Ref NotificationTopic
+      Timeout: 300
+      Events:
+        QueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt RequestQueue.Arn
+            BatchSize: 1
+
+  ProvisioningApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref ApiStageName
+      Cors:
+        AllowMethods: '"POST,OPTIONS"'
+        AllowHeaders: '"Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token"'
+        AllowOrigin: '"*"'
+
+Outputs:
+  ApiEndpoint:
+    Description: API Gateway endpoint for the provisioning API.
+    Value: !Sub 'https://${ProvisioningApi}.execute-api.${AWS::Region}.amazonaws.com/${ApiStageName}/provision'
+  RequestTableName:
+    Description: DynamoDB table for request history.
+    Value: !Ref RequestTable
+  RequestQueueUrl:
+    Description: SQS queue feeding the worker lambda.
+    Value: !Ref RequestQueue
+  NotificationTopicArn:
+    Description: SNS topic for provisioning notifications.
+    Value: !Ref NotificationTopic

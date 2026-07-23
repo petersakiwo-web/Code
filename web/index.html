@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sakiwo Provisioning Portal</title>
+    <style>
+      body { font-family: Arial, sans-serif; margin: 2rem; }
+      form { max-width: 480px; display: grid; gap: 0.75rem; }
+      button { padding: 0.6rem 1rem; width: fit-content; }
+      pre { background: #f4f4f4; padding: 1rem; overflow-x: auto; }
+    </style>
+  </head>
+  <body>
+    <h1>Sakiwo Self-Service Window</h1>
+    <form id="provision-form">
+      <label>Requestor<input name="requestor" required /></label>
+      <label>Resource Type<input name="resourceType" required /></label>
+      <label>Environment<input name="environment" required /></label>
+      <label>Resource Name<input name="resourceName" required /></label>
+      <label>Justification<textarea name="justification"></textarea></label>
+      <label><input type="checkbox" name="reviewed" /> Reviewed</label>
+      <button type="submit">Submit Request</button>
+    </form>
+    <pre id="result">Waiting for submission...</pre>
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const apiBaseUrl = params.get('apiBaseUrl') || 'https://example.execute-api.us-east-1.amazonaws.com/prod/provision';
+
+      document.getElementById('provision-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        const payload = Object.fromEntries(form.entries());
+        payload.reviewed = form.get('reviewed') === 'on';
+        const resultEl = document.getElementById('result');
+        resultEl.textContent = 'Submitting...';
+
+        try {
+          const response = await fetch(apiBaseUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const result = await response.text();
+          resultEl.textContent = result;
+        } catch (error) {
+          resultEl.textContent = `Request failed: ${error.message}`;
+        }
+      });
+    </script>
+  </body>
+</html>
