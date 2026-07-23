@@ -7,9 +7,11 @@ import boto3
 from botocore.exceptions import ClientError
 
 
-dynamodb = boto3.resource('dynamodb')
-sqs = boto3.client('sqs')
-ssm = boto3.client('ssm')
+AWS_REGION = os.environ.get('AWS_REGION', os.environ.get('AWS_DEFAULT_REGION', 'us-east-1'))
+
+dynamodb = boto3.resource('dynamodb', region_name=AWS_REGION)
+sqs = boto3.client('sqs', region_name=AWS_REGION)
+ssm = boto3.client('ssm', region_name=AWS_REGION)
 
 TABLE_NAME = os.environ.get('REQUEST_TABLE_NAME')
 QUEUE_URL = os.environ.get('REQUEST_QUEUE_URL')

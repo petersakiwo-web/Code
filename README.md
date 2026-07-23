@@ -1,6 +1,6 @@
 # Sakiwo Self-Service Window
 
-This repository contains a lightweight serverless provisioning workflow that accepts resource requests through an API, validates them against configurable policy rules, enqueues them for async processing, records the full lifecycle in DynamoDB, and publishes completion notifications to SNS.
+This repository contains a lightweight serverless provisioning workflow that accepts resource requests through an API, validates them against configurable policy rules, enqueues them for async processing, records the full lifecycle in DynamoDB, and publishes completion notifications to SNS. The implementation is configured to target the us-east-1 AWS region by default.
 
 ## What is included
 - A REST API endpoint implemented as an AWS Lambda function for request intake.

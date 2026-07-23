@@ -9,10 +9,12 @@ except ImportError:  # pragma: no cover - local dev fallback
     boto3 = None
 
 
+AWS_REGION = os.environ.get('AWS_REGION', os.environ.get('AWS_DEFAULT_REGION', 'us-east-1'))
+
 if boto3 is not None:
-    dynamodb = boto3.resource('dynamodb')
-    cloudformation = boto3.client('cloudformation')
-    sns = boto3.client('sns')
+    dynamodb = boto3.resource('dynamodb', region_name=AWS_REGION)
+    cloudformation = boto3.client('cloudformation', region_name=AWS_REGION)
+    sns = boto3.client('sns', region_name=AWS_REGION)
 else:
     dynamodb = None
     cloudformation = None
