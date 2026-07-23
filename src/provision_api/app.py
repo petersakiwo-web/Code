@@ -3,15 +3,24 @@ import os
 import uuid
 from datetime import datetime, timezone
 
-import boto3
-from botocore.exceptions import ClientError
+try:
+    import boto3
+    from botocore.exceptions import ClientError
+except ImportError:  # pragma: no cover - local dev fallback
+    boto3 = None
+    ClientError = Exception
 
 
 AWS_REGION = os.environ.get('AWS_REGION', os.environ.get('AWS_DEFAULT_REGION', 'us-east-1'))
 
-dynamodb = boto3.resource('dynamodb', region_name=AWS_REGION)
-sqs = boto3.client('sqs', region_name=AWS_REGION)
-ssm = boto3.client('ssm', region_name=AWS_REGION)
+if boto3 is not None:
+    dynamodb = boto3.resource('dynamodb', region_name=AWS_REGION)
+    sqs = boto3.client('sqs', region_name=AWS_REGION)
+    ssm = boto3.client('ssm', region_name=AWS_REGION)
+else:
+    dynamodb = None
+    sqs = None
+    ssm = None
 
 TABLE_NAME = os.environ.get('REQUEST_TABLE_NAME')
 QUEUE_URL = os.environ.get('REQUEST_QUEUE_URL')

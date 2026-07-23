@@ -77,6 +77,7 @@ def update_status(table, request_id, status, item, stack_id='', error=''):
     expression_attribute_values = {
         ':status': status,
         ':updatedAt': now,
+        ':statusMarker': 'status',
     }
 
     if stack_id:
